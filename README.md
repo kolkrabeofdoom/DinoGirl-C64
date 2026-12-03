@@ -47,6 +47,12 @@ Die Pixelkunst steht als Text in `tools/art.py`.
 Testen ohne Joystick: `oscar64 -n -O2 -dAUTOPLAY …` baut eine Fassung, die von selbst durchläuft;
 mit `-dPROFILE` zeigt sie die Rechenzeit pro Bild in Rasterzeilen an.
 
+## Releases
+
+Ein Tag `v…` (z. B. `v0.3.0-alpha`) baut über GitHub Actions PRG und D64 und legt ein Release an;
+die Notizen kommen aus `docs/releases/<tag>.md`, erste Zeile ist der Titel. Tags mit Bindestrich werden
+als Vorabversion markiert. Alternativ von Hand unter „Actions → Release“ mit Versionsnummer.
+
 ## Technik
 
 | Bereich | Lösung |

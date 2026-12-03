@@ -1,0 +1,89 @@
+name: Release
+
+# Baut D64 und PRG und legt daraus ein GitHub-Release an.
+# Auslöser: ein Tag v… – oder von Hand unter „Actions“ mit Versionsnummer.
+# Die Notizen kommen aus docs/releases/<tag>.md (erste Zeile = Titel).
+# Tags mit Bindestrich (z. B. v0.3.0-alpha) werden als Vorabversion markiert.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version mit v, z. B. v0.3.0-alpha (das Tag wird auf main angelegt)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Derselbe feste Compilerstand wie in ci.yml
+  OSCAR64_REF: 8df82b0cff6755a00fd0cbb5eefcd7a2f1c65e7b
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version bestimmen
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          tag="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Ungültige Version: $tag (erwartet z. B. v0.3.0 oder v0.3.0-alpha)"; exit 1
+          fi
+          if [[ ! -f "docs/releases/$tag.md" ]]; then
+            echo "::error::Release-Notizen fehlen: docs/releases/$tag.md"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Oscar64 aus dem Zwischenspeicher
+        id: oscar
+        uses: actions/cache@v4
+        with:
+          path: oscar64
+          key: oscar64-${{ runner.os }}-${{ env.OSCAR64_REF }}
+
+      - name: Oscar64 bauen
+        if: steps.oscar.outputs.cache-hit != 'true'
+        run: |
+          git init -q oscar64
+          git -C oscar64 fetch -q --depth 1 https://github.com/drmortalwombat/oscar64 "$OSCAR64_REF"
+          git -C oscar64 checkout -q FETCH_HEAD
+          make -C oscar64/make -j4 compiler
+
+      - name: Programm bauen
+        run: make OSCAR64="$PWD/oscar64/bin/oscar64"
+
+      - name: Dateien benennen
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          mkdir dist
+          cp build/dinogirl.d64 "dist/dinogirl-c64-$TAG.d64"
+          cp build/dinogirl.prg "dist/dinogirl-c64-$TAG.prg"
+          cd dist && sha256sum dinogirl-c64-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          title="$(head -n 1 "docs/releases/$TAG.md" | sed 's/^# *//')"
+          tail -n +2 "docs/releases/$TAG.md" > notes.md
+          pre=""
+          [[ "$TAG" == *-* ]] && pre="--prerelease"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$title" --notes-file notes.md $pre
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$title" --notes-file notes.md --target "$GITHUB_SHA" $pre
+          fi
