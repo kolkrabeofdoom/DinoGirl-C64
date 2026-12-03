@@ -1,7 +1,8 @@
 # Adventures of the Dino Girl – C64
 
 Natives C64-Jump'n'Run nach dem Browserspiel [dino-girl](https://github.com/kolkrabeofdoom/dino-girl).
-Stand: **Vertical Slice** – Kapitel 1 „Nachtpark“ komplett spielbar (drei Zonen, Nest am Ende).
+> **Alpha.** Stand: Vertical Slice – Kapitel 1 „Nachtpark“ ist von vorne bis zum Nest spielbar.
+> Grafik, Steuerungsgefühl und Tempo sind noch nicht fertig, getestet wurde bisher nur in VICE.
 
 ## Was drin ist
 
