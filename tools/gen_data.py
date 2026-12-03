@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import art
+import figures
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "data.h"
@@ -246,10 +247,13 @@ def main():
             font[code * 8 + r] = int(row.replace(".", "0").replace("#", "1"), 2)
 
     # ------------------------------------------------------------ Sprites
-    SP = {".": 0, "k": 1, "c": 2, "w": 3}
+    # Jede Figur: Farbebene (Multicolor) und Konturebene (Hires) als Paar.
+    # Lage im Speicher: Bild f, Richtung d -> Start + (f * Richtungen + d) * 2, Kontur = +1
+    import figures as FG
+    SP = {".": 0, "g": 1, "c": 2, "w": 3}
 
-    def spr_bytes(rows):
-        rows = list(rows) + ["............"] * (21 - len(rows))
+    def mc_bytes_spr(rows):
+        rows = list(rows) + [FG.E] * (21 - len(rows))
         out = []
         for r in rows[:21]:
             assert len(r) == 12, r
@@ -259,36 +263,47 @@ def main():
             out += [(v >> 16) & 255, (v >> 8) & 255, v & 255]
         return out + [0]
 
-    def mirror(rows):
-        return [r[::-1] for r in rows]
+    def hi_bytes(rows):
+        out = []
+        for r in rows:
+            v = int(r.replace(".", "0").replace("k", "1"), 2)
+            out += [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+        return out + [0]
 
-    sprites = []
-    names = []
+    def mirror_pair(rows, det):
+        rows = [r[::-1] for r in list(rows) + [FG.E] * (21 - len(rows))]
+        return rows, {y: s[::-1] for y, s in det.items()}
 
-    def add(name, rows, both=True):
-        names.append(name + ("_R" if both else ""))
-        sprites.append(rows)
-        if both:
-            names.append(name + "_L")
-            sprites.append(mirror(rows))
+    groups = []   # (name, [ (rows, det) je Bild, Richtung ...], frames, dirs)
 
-    for leg in ["stand", "run1", "run2", "jump", "pound"]:
-        add("DINO_" + leg.upper(), art.dino(leg, arms_up=(leg == "pound")))
-    heads = {"bear": art.BEAR_HEAD, "fox": art.FOX_HEAD, "giraffe": art.GIRAFFE_HEAD, "hippo": art.HIPPO_HEAD}
-    # Reihenfolge so, dass keine Gruppe über die Grenze zwischen $C000 (0-31) und $F000 (192-) reicht
-    def enemy_group(t):
-        for legs in ["a", "b", "sit"]:
-            add(f"{t.upper()}_{legs.upper()}", art.enemy(heads[t], art.ENEMY_BODY[t], legs))
-    for t in ["bear", "fox", "giraffe"]:
-        enemy_group(t)
-    add("HEART", art.HEART, False)
-    add("PLUSH", art.PLUSH, False)
-    add("RAVEN_FLY1", mirror(art.RAVEN_FLY1), False)
-    add("RAVEN_FLY2", mirror(art.RAVEN_FLY2), False)
-    assert len(sprites) == 32
-    enemy_group("hippo")
-    add("RAVEN_SIT", mirror(art.RAVEN_SIT), False)
-    assert len(sprites) <= 64
+    def group(name, frames, dirs=2):
+        items = []
+        for rows, det in frames:
+            items.append((rows, det))
+            if dirs == 2:
+                items.append(mirror_pair(rows, det))
+        groups.append((name, items, len(frames), dirs))
+
+    group("DINO", [FG.dino(l) for l in ["stand", "run1", "run2", "jump", "pound"]])
+    for t in ["bear", "fox", "giraffe", "hippo"]:
+        group(t.upper(), [FG.enemy(t, l) for l in ["a", "b", "sit"]])
+    group("HEART", [(FG.HEART, {})], 1)
+    group("PLUSH", [(FG.PLUSH, FG.PLUSH_D)], 1)
+    raven = [(FG.RAVEN_FLY1, {}), (FG.RAVEN_FLY2, {}), (FG.RAVEN_SIT, FG.RAVEN_SIT_D)]
+    group("RAVEN", [mirror_pair(r, d) for r, d in raven], 1)
+
+    # Speicherbereiche der VIC-Bank 3: $C000 (Zeiger 0-31), $D000 (64-127, unter I/O), $F000 (192-223)
+    regions = [[0, 32, 0xC000, []], [64, 64, 0xD000, []], [192, 32, 0xF000, []]]
+    sprite_defs = []
+    for name, items, nf, nd in groups:
+        need = len(items) * 2
+        reg = next(r for r in regions if len(r[3]) + need <= r[1])
+        start = reg[0] + len(reg[3])
+        for rows, det in items:
+            reg[3].append(mc_bytes_spr(rows))
+            reg[3].append(hi_bytes(FG.outline(rows, det)))
+        sprite_defs.append((name, start, nf, nd))
+    sprite_blobs = [(r[2], [b for spr in r[3] for b in spr]) for r in regions if r[3]]
 
     # ------------------------------------------------------------ Texte
     def scr(s):
@@ -394,22 +409,23 @@ def main():
     o.append(f"#define NUM_COINS {len(coin_list)}")
     o.append(f"#define NUM_ENEMIES {len(enemies)}")
     o.append(f"#define NUM_ZONES {len(zones)}")
-    o.append(f"#define NUM_SPRITES {len(sprites)}")
+    for reg_addr, blob in sprite_blobs:
+        o.append(f"#define SPRBLOB_{reg_addr:04X}_LEN {len(blob)}")
     o.append(f"#define NUM_COIN_ANIM {len(coin_anim)}")
-    for i, n in enumerate(names):
-        ptr = i if i < 32 else 192 + (i - 32)
-        o.append(f"#define SPR_{n} {ptr}")
+    for name, start, nf, nd in sprite_defs:
+        o.append(f"#define SPR_{name} {start}   // {nf} Bilder, {nd} Richtung(en), je Farbe+Kontur")
     o.append("")
     o.append("// Große Grafikdaten liegen unter dem BASIC-ROM ($A000-$BFFF) und werden nur gelesen,")
     o.append("// nachdem das ROM ausgeblendet ist.")
     o.append("#pragma data(hidata)")
     o.append(arr("tile_chars", tiles))
     o.append(arr("text_font", list(font)))
-    flat = []
-    for s in sprites:
-        flat += spr_bytes(s)
-    o.append(arr("sprite_data", flat))
-    o.append("#pragma data(data)")
+    for i, (reg_addr, blob) in enumerate(sprite_blobs):
+        if i == 1:
+            o.append("#pragma data(data)")
+        o.append(arr(f"sprite_blob_{reg_addr:04X}", blob))
+    if len(sprite_blobs) < 2:
+        o.append("#pragma data(data)")
     o.append(arr("char_flags", cs.flags + [0] * (256 - len(cs.flags))))
     mp = [v for row in grid for v in row]
     o.append(arr("level_map_init", mp))
@@ -473,7 +489,7 @@ def main():
     # ------------------------------------------------------------ Vorschau
     try:
         from PIL import Image
-        pal = {".": (53, 40, 121), "g": (68, 68, 68), "b": (111, 79, 37), "y": (184, 199, 111)}
+        pal = {".": (53, 40, 121), "g": (0, 0, 0), "b": (111, 79, 37), "y": (184, 199, 111)}
         w = min(cols, 240) * 8
         im = Image.new("RGB", (w, ROWS * 8))
         for y in range(ROWS):
@@ -486,25 +502,6 @@ def main():
                         im.putpixel((x * 8 + i * 2 + 1, y * 8 + r), c)
         (ROOT / "build").mkdir(exist_ok=True)
         im.resize((w * 2, ROWS * 16), Image.NEAREST).save(ROOT / "build" / "preview-map.png")
-        spal = {".": (53, 40, 121), "k": (0, 0, 0), "w": (255, 255, 255)}
-        cols_ind = [(88, 141, 67)] * 10 + [(111, 79, 37)] * 6 + [(111, 79, 37), (111, 79, 37)] + [(255, 160, 50)] * 6
-        sim = Image.new("RGB", (len(sprites) * 26, 23), (53, 40, 121))
-        indiv = []
-        for n in names:
-            indiv.append((88, 141, 67) if n.startswith("DINO") else (154, 103, 89) if n.startswith("BEAR")
-                         else (184, 105, 98) if n.startswith("FOX") else (184, 199, 111) if n.startswith("GIRAFFE")
-                         else (111, 61, 134) if n.startswith("HIPPO") else (255, 120, 120) if n.startswith("HEART")
-                         else (149, 149, 149) if n.startswith("PLUSH") else (136, 57, 50))
-        for i, s in enumerate(sprites):
-            s = list(s) + ["............"] * (21 - len(s))
-            for y, row in enumerate(s[:21]):
-                for x, chh in enumerate(row):
-                    if chh == ".":
-                        continue
-                    c = indiv[i] if chh == "c" else spal[chh]
-                    sim.putpixel((i * 26 + x * 2, y + 1), c)
-                    sim.putpixel((i * 26 + x * 2 + 1, y + 1), c)
-        sim.resize((sim.width * 3, sim.height * 3), Image.NEAREST).save(ROOT / "build" / "preview-sprites.png")
     except ImportError:
         pass
 

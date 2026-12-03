@@ -53,15 +53,16 @@ mit `-dPROFILE` zeigt sie die Rechenzeit pro Bild in Rasterzeilen an.
 |---|---|
 | Maßstab | Spielwelt 1280×720 → geteilt durch 4. Boden (y 610) liegt genau auf Zeile 22 |
 | Bildschirm | Zeile 0 HUD, Zeilen 1–5 fester Sternenhimmel, ab Zeile 6 scrollende Karte (Multicolor) |
-| Speicher | Bank 3: Sprites $C000/$F000, Bildschirm $C800, Zeichensätze $E000/$E800; Grafikdaten unter dem BASIC-ROM |
-| Kachelfarben | Blau (Himmel), Dunkelgrau (Silhouetten), Braun (Ziegel), Gelb (Licht) |
-| Sprites | Multicolor, Schwarz und Weiß gemeinsam, je Figur eine Eigenfarbe |
+| Speicher | Bank 3: Sprites $C000 und $D000 (unter I/O), Bildschirm $C800, Zeichensätze $E000/$E800; Grafikdaten unter dem BASIC-ROM |
+| Kachelfarben | Blau (Himmel), Schwarz (Silhouetten), Braun (Ziegel), Gelb (Licht) |
+| Sprites | Zwei Ebenen je Figur: Multicolor (Dunkelgrau, Weiß, Eigenfarbe) plus Hires-Kontur in Schwarz darüber. Dino Girl hat die Kontur immer, die anderen, solange Hardware-Sprites frei sind |
+| Figuren | `tools/figures.py`: Farbebene als Text, Kontur wird automatisch um die Silhouette gelegt, Gesichtsdetails von Hand |
 | Musik | eigener Sequencer im Raster-Interrupt, Effekte leihen sich Stimme 1 oder 3 |
 
 ## Offen
 
 - Probespiel auf echter Hardware (bisher nur VICE)
-- Pixelkunst der Figuren verfeinern
+- Pixelkunst weiter verfeinern (Laufanimation der Tiere, Rabe)
 - Kapitel 2–6, Bosse, Baby-Dino, Laden, Sticker, Geheimlevel „Rauschen“
 
 ## Lizenz

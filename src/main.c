@@ -97,7 +97,7 @@ char eflash[NUM_ENEMIES];
 static const char en_w[4] = {13, 12, 11, 14};
 static const char en_h[4] = {17, 15, 19, 16};
 static const char en_color[4] = {C_BROWN, C_ORANGE, C_YELLOW, C_PURPLE};
-static const char en_spr[4] = {SPR_BEAR_A_R, SPR_FOX_A_R, SPR_GIRAFFE_A_R, SPR_HIPPO_A_R};
+static const char en_spr[4] = {SPR_BEAR, SPR_FOX, SPR_GIRAFFE, SPR_HIPPO};
 
 // Wurfgeschoss (Stofftier-Eisbär)
 bool b_active;
@@ -114,7 +114,7 @@ int  rv_tx, rv_ty;
 char rv_t;
 
 // Sprites, die beim nächsten Bildende geschrieben werden
-char sh_ptr[8], sh_col[8], sh_y[8], sh_enable, sh_msb;
+char sh_ptr[8], sh_col[8], sh_y[8], sh_enable, sh_msb, sh_multi;
 char sh_xl[8];
 char spr_n;
 
@@ -1118,18 +1118,61 @@ static void zone_check(void)
 }
 
 // ---------------------------------------------------------------- Darstellung
-static void spr_put(char ptr, char color, int x, int y)
+// Zu zeichnende Figuren sammeln, dann auf die acht Hardware-Sprites verteilen.
+// Jede Figur besteht aus Farbebene (ptr) und Konturebene (ptr + 1). Dino Girl bekommt die Kontur
+// immer, alle anderen nur, solange Sprites frei sind.
+#define MAX_ITEMS 10
+char it_ptr[MAX_ITEMS], it_col[MAX_ITEMS], it_ov[MAX_ITEMS];
+int  it_x[MAX_ITEMS], it_y[MAX_ITEMS];
+char it_n;
+
+static void item(char ptr, char color, int x, int y, char ov)
 {
-    if (spr_n >= 8 || y < 30 || y > 250 || x < 0 || x > 343)
+    if (it_n >= MAX_ITEMS || y < 30 || y > 250 || x < -23 || x > 343)
         return;
+    it_ptr[it_n] = ptr;
+    it_col[it_n] = color;
+    it_x[it_n] = x;
+    it_y[it_n] = y;
+    it_ov[it_n] = ov;
+    it_n++;
+}
+
+static void slot(char ptr, char color, int x, char y, bool multi)
+{
     char n = spr_n++;
+    x &= 511;   // links aus dem Bild: 504-511 liegen beim PAL-VIC links vor Spalte 0
     sh_ptr[n] = ptr;
     sh_col[n] = color;
     sh_xl[n] = x & 255;
     sh_y[n] = y;
-    sh_enable |= 1 << n;
+    char bit = 1 << n;
+    sh_enable |= bit;
     if (x & 256)
-        sh_msb |= 1 << n;
+        sh_msb |= bit;
+    if (multi)
+        sh_multi |= bit;
+}
+
+static void items_to_sprites(void)
+{
+    char base = it_n > 8 ? 8 : it_n;
+    char forced = 0;
+    for (char i = 0; i < base; i++)
+        if (it_ov[i] == 2)
+            forced++;
+    signed char extra = 8 - base - forced;
+    for (char i = 0; i < base && spr_n < 8; i++)
+    {
+        bool ov = it_ov[i] == 2 || (it_ov[i] == 1 && extra > 0);
+        if (ov && spr_n < 7)
+        {
+            if (it_ov[i] == 1)
+                extra--;
+            slot(it_ptr[i] + 1, C_BLACK, it_x[i], it_y[i], false);
+        }
+        slot(it_ptr[i], it_col[i], it_x[i], it_y[i], true);
+    }
 }
 
 static void build_sprites(void)
@@ -1137,6 +1180,8 @@ static void build_sprites(void)
     spr_n = 0;
     sh_enable = 0;
     sh_msb = 0;
+    sh_multi = 0;
+    it_n = 0;
 
     int sx = 31 - (int)cam;
 
@@ -1144,26 +1189,38 @@ static void build_sprites(void)
     {
         char f;
         if (p_pound)
-            f = SPR_DINO_POUND_R;
+            f = 4;
         else if (!p_grounded)
-            f = SPR_DINO_JUMP_R;
+            f = 3;
         else if (pvx > 4 || pvx < -4)
         {
             anim_t++;
-            f = (anim_t & 8) ? SPR_DINO_RUN1_R : SPR_DINO_RUN2_R;
+            f = (anim_t & 8) ? 1 : 2;
         }
         else
-            f = SPR_DINO_STAND_R;
-        f += p_face;
+            f = 0;
         if (!(p_inv & 4))
-            spr_put(f, C_GREEN, sx + pxp - 6, 50 + pyp - 2);
-        else
-            spr_n++;
+            item(SPR_DINO + ((f * 2 + p_face) << 1), C_GREEN, sx + pxp - 6, 50 + pyp - 3, 2);
     }
 
-    // Stofftier
-    if (b_active)
-        spr_put(SPR_PLUSH, C_LGREY, sx + (bx >> 4) - 2, 50 + (by >> 4) - 7);
+    // Gegner
+    for (char i = en_first; i < en_last; i++)
+    {
+        int x = sx + exp_[i];
+        if (x < -24 || x > 344)
+            continue;
+        char t = en_type[i];
+        char f = 0, d = edir[i] ^ 1;
+        if (estate[i] == EN_FRIEND)
+            f = 2;
+        else if (estate[i] != EN_ALERT && estate[i] != EN_DIZZY && estate[i] != EN_CURL && ((frames >> 3) & 1))
+            f = 1;
+        char col = en_color[t];
+        if (eflash[i] & 2)
+            col = C_WHITE;
+        int ey = GROUND_Y - en_h[t] + ehop[i];
+        item(en_spr[t] + ((f * 2 + d) << 1), col, x - ((24 - en_w[t]) >> 1), 50 + ey + en_h[t] - 21, 1);
+    }
 
     // Rabe
     if (rv_state != RV_OFF)
@@ -1173,35 +1230,27 @@ static void build_sprites(void)
             rv_state = RV_OFF;
         else
         {
-            char f = rv_state == RV_SIT ? SPR_RAVEN_SIT : ((rv_t & 8) ? SPR_RAVEN_FLY1 : SPR_RAVEN_FLY2);
-            spr_put(f, C_RED, x, 50 + rv_y);
+            char f = rv_state == RV_SIT ? 2 : ((rv_t & 8) ? 0 : 1);
+            item(SPR_RAVEN + (f << 1), C_RED, x, 50 + rv_y, 1);
         }
     }
 
-    // Gegner und Herzchen
+    // Stofftier
+    if (b_active)
+        item(SPR_PLUSH, C_LGREY, sx + (bx >> 4) - 2, 50 + (by >> 4) - 7, 1);
+
+    // Herzchen
     for (char i = en_first; i < en_last; i++)
     {
-        int x = sx + exp_[i];
-        if (x < -24 || x > 344)
-            continue;
-        char t = en_type[i];
-        char f = en_spr[t];
-        if (estate[i] == EN_FRIEND)
-            f += 4 + (edir[i] ^ 1);
-        else
-        {
-            if (estate[i] != EN_ALERT && estate[i] != EN_DIZZY && estate[i] != EN_CURL && ((frames >> 3) & 1))
-                f += 2;
-            f += edir[i] ^ 1;
-        }
-        char col = en_color[t];
-        if (eflash[i] & 2)
-            col = C_WHITE;
-        int ey = GROUND_Y - en_h[t] + ehop[i];
-        spr_put(f, col, x - ((24 - en_w[t]) >> 1), 50 + ey + en_h[t] - 19);
         if (eheart[i])
-            spr_put(SPR_HEART, C_LRED, x - 2, 50 + ey - 14 - ((90 - eheart[i]) >> 3));
+        {
+            int x = sx + exp_[i];
+            int ey = GROUND_Y - en_h[en_type[i]] + ehop[i];
+            item(SPR_HEART, C_LRED, x - 2, 50 + ey - 14 - ((90 - eheart[i]) >> 3), 0);
+        }
     }
+
+    items_to_sprites();
 }
 
 static void commit_frame(void)
@@ -1220,6 +1269,7 @@ static void commit_frame(void)
         }
     }
     vic.spr_msbx = sh_msb;
+    vic.spr_multi = sh_multi;
     vic.spr_enable = sh_enable;
 }
 
@@ -1558,19 +1608,16 @@ int main(void)
     mmap_set(MMAP_RAM);
     memcpy(TileFont, tile_chars, 2048);
     memcpy(TextFont, text_font, 2048);
-    for (char i = 0; i < NUM_SPRITES; i++)
-    {
-        char *dst = i < 32 ? SprLo + i * 64 : SprHi + (i - 32) * 64;
-        memcpy(dst, sprite_data + i * 64, 64);
-    }
+    memcpy((char *)0xc000, sprite_blob_C000, SPRBLOB_C000_LEN);
+    memcpy((char *)0xd000, sprite_blob_D000, SPRBLOB_D000_LEN);
     mmap_set(MMAP_NO_ROM);
 
     vic.color_border = C_BLACK;
     vic_setmode(VICM_TEXT_MC, Screen, TileFont);
     vic.color_back = C_BLUE;
-    vic.color_back1 = C_DGREY;
+    vic.color_back1 = C_BLACK;
     vic.color_back2 = C_BROWN;
-    vic.spr_mcolor0 = C_BLACK;
+    vic.spr_mcolor0 = C_DGREY;
     vic.spr_mcolor1 = C_WHITE;
     vic.spr_multi = 0xff;
     vic.spr_expand_x = 0;

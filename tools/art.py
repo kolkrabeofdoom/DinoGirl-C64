@@ -2,7 +2,7 @@
 
 Kacheln: 4 x 8 Doppelpixel.  Farben:
   .  Hintergrund  ($D021, Himmelblau)      -> 00
-  g  Dunkelgrau   ($D022, Silhouetten)     -> 01
+  g  Schwarz      ($D022, Silhouetten)     -> 01
   b  Braun        ($D023, Ziegel)          -> 10
   y  Gelb         (Farb-RAM, Licht)        -> 11
 In Vordergrund-Kacheln ist "." durchsichtig: der Generator setzt sie auf den
