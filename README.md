@@ -16,14 +16,19 @@ Stand: **Vertical Slice** – Kapitel 1 „Nachtpark“ komplett spielbar (drei 
 - Musik: die Stücke `park`, `daecher` und `altstadt` aus `js/music.js`, direkt übernommen
   (Arpeggio, Melodie, Bass und Schlagzeug auf drei SID-Stimmen)
 
-## Steuerung (Joystick Port 2)
+## Steuerung
 
-| Aktion | Joystick |
-|---|---|
-| Laufen | links / rechts |
-| Springen, in der Luft nochmal: Double Jump | hoch |
-| Stampf-Attacke | runter (in der Luft) |
-| Stofftier-Eisbär werfen | Feuer |
+Joystick in Port 2 oder Port 1, oder die Tastatur:
+
+| Aktion | Joystick | Tastatur |
+|---|---|---|
+| Laufen | links / rechts | `A` `D` oder Cursor links/rechts |
+| Springen, in der Luft nochmal: Double Jump | hoch | `W`, Leertaste, Cursor hoch |
+| Stampf-Attacke (in der Luft) | runter | `S`, Cursor runter |
+| Stofftier-Eisbär werfen | Feuer | `F`, `X` |
+| Starten | Feuer | Leertaste, `RETURN` |
+| Pause | | `RUN/STOP` |
+| Musik an/aus | | `M` |
 
 ## Bauen
 

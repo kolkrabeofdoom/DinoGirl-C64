@@ -62,6 +62,7 @@ char p_face;          // 0 rechts, 1 links
 bool p_grounded, p_pound, p_boost;
 char p_coyote, p_jumpbuf, p_jumps, p_inv, p_hp;
 bool up_held, down_held, fire_held, told_double;
+bool pause_held, music_held, music_on = true;
 char anim_t;
 
 unsigned cam;         // linke Kante des Sichtfensters in Pixeln
@@ -549,16 +550,59 @@ static void throw_bear(void)
     sfx(0, SFX_Throw, 1);
 }
 
-// Joystick in Port 2 oder Port 1 – was gerade gedrückt ist, zählt
+// ---------------------------------------------------------------- Eingabe
+// Joystick in Port 2 oder Port 1, dazu die Tastatur:
+//   A / D, CRSR links/rechts   laufen
+//   W, Leertaste, CRSR hoch    springen
+//   S, CRSR runter             stampfen
+//   F, X                       Stofftier werfen
+//   RUN/STOP                   Pause        M   Musik an/aus
+bool kb_start, kb_pause, kb_music;
+
+// Bewusst keine Inline-Funktion: oscar64 hat sonst das Lesen von $DC01 hinter das nächste
+// Schreiben auf $DC00 verschoben – dann fehlte eine ganze Tastaturzeile (D, F, X).
+static __noinline char key_scan(char col)
+{
+    *(volatile char *)0xdc00 = col;
+    char v = *(volatile char *)0xdc01;
+    return ~v;
+}
+
 static void read_joy(void)
 {
+    *(volatile char *)0xdc00 = 0xff;
     joy_poll(0);
     joy_poll(1);
+    bool j1 = joyx[1] || joyy[1] || joyb[1];
     if (!joyx[0])
         joyx[0] = joyx[1];
     if (!joyy[0])
         joyy[0] = joyy[1];
     joyb[0] |= joyb[1];
+
+    kb_start = kb_pause = kb_music = false;
+    // Joystick 1 liegt auf denselben Leitungen wie die Tastaturzeilen: dann nicht abfragen
+    if (j1)
+        return;
+    char c0 = key_scan(0xfe), c1 = key_scan(0xfd), c2 = key_scan(0xfb);
+    char c4 = key_scan(0xef), c6 = key_scan(0xbf), c7 = key_scan(0x7f);
+    *(volatile char *)0xdc00 = 0xff;
+
+    bool shift = (c1 & 0x80) || (c6 & 0x10);
+    bool right = (c2 & 0x04) || ((c0 & 0x04) && !shift);
+    bool left = (c1 & 0x04) || ((c0 & 0x04) && shift);
+    bool up = (c1 & 0x02) || (c7 & 0x10) || ((c0 & 0x80) && shift);
+    bool down = (c1 & 0x20) || ((c0 & 0x80) && !shift);
+    bool thr = (c2 & 0x20) || (c2 & 0x80);
+
+    if (!joyx[0])
+        joyx[0] = right ? 1 : left ? -1 : 0;
+    if (!joyy[0])
+        joyy[0] = up ? -1 : down ? 1 : 0;
+    joyb[0] |= thr;
+    kb_start = (c7 & 0x10) || (c0 & 0x02);
+    kb_pause = (c7 & 0x80) != 0;
+    kb_music = (c4 & 0x10) != 0;
 }
 
 #ifdef AUTOPLAY
@@ -1066,7 +1110,8 @@ static void zone_check(void)
             checkpoint_zone = z;
         hud_zone();
         raven_arrive(z);
-        music_start(z);
+        if (music_on)
+            music_start(z);
         zs_abyss = zs_friends = zs_pounds = zs_hurt = 0;
         zs_frames = 0;
     }
@@ -1324,8 +1369,9 @@ static bool fire_pressed(void)
     return ++n > 100;
 #endif
     read_joy();
-    bool f = joyb[0] && !fire_held;
-    fire_held = joyb[0];
+    bool any = joyb[0] || kb_start;
+    bool f = any && !fire_held;
+    fire_held = any;
     return f;
 }
 
@@ -1342,7 +1388,7 @@ static void title_screen(void)
         restore_stars(r);
     clear_row(2);
     put_center(2, TX_T_CHAPTER, C_LBLUE);
-    static const char *const help[4] = {TX_T_PRESS, TX_T_HELP1, TX_T_HELP2, TX_T_HELP3};
+    static const char *const help[5] = {TX_T_PRESS, TX_T_HELP1, TX_T_HELP2, TX_T_HELP3, TX_T_HELP4};
     px = 40 << 4;
     py = (GROUND_Y - PH) << 4;
     pxp = 40;
@@ -1363,7 +1409,7 @@ static void title_screen(void)
         t++;
         if ((t & 127) == 1)
         {
-            char h = (t >> 7) & 1 ? 1 + ((t >> 8) % 3) : 0;
+            char h = (t >> 7) & 1 ? 1 + ((t >> 8) & 3) : 0;
             clear_row(4);
             put_center(4, help[h], h ? C_GREY : C_WHITE);
         }
@@ -1405,6 +1451,38 @@ static void win_screen(void)
     }
 }
 
+
+
+static void pause_game(void)
+{
+    char song = mu_song;
+    music_start(255);
+    vic.spr_enable = 0;
+    message_show(TX_PAUSE, 0);
+    // erst loslassen, dann wieder drücken
+    do
+    {
+        wait_frame();
+        read_joy();
+    } while (kb_pause);
+    do
+    {
+        wait_frame();
+        read_joy();
+    } while (!kb_pause && !joyb[0]);
+    do
+    {
+        wait_frame();
+        read_joy();
+    } while (kb_pause || joyb[0]);
+    pause_held = false;
+    fire_held = true;
+    restore_stars(1);
+    vic.spr_enable = sh_enable;
+    if (song != 255)
+        music_start(song);
+}
+
 static void game(void)
 {
     level_reset();
@@ -1437,6 +1515,15 @@ static void game(void)
         build_sprites();
         time_tick();
 #endif
+        if (kb_pause && !pause_held)
+            pause_game();
+        pause_held = kb_pause;
+        if (kb_music && !music_held)
+        {
+            music_on = !music_on;
+            music_start(music_on ? zone : 255);
+        }
+        music_held = kb_music;
 #ifdef PROFILE
         {
             static unsigned worst, cnt, start;
