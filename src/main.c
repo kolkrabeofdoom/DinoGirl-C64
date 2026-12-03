@@ -300,10 +300,15 @@ static inline void wait_line(char l)
         ;
 }
 
-static void wait_bottom(void)
+// Wartet auf das nächste Bildende (zählt der Interrupt). Wer zu spät kommt, läuft sofort weiter.
+// Unabhängig vom Prozessortempo: auch mit SuperCPU oder Turbo genau ein Durchlauf je Bild.
+char last_vf;
+
+static void wait_frame(void)
 {
-    while (vic.raster < 250 && !(vic.ctrl1 & 0x80))
+    while (vframes == last_vf)
         ;
+    last_vf = vframes;
 }
 
 static char tx_len(const char *t)
@@ -544,6 +549,18 @@ static void throw_bear(void)
     sfx(0, SFX_Throw, 1);
 }
 
+// Joystick in Port 2 oder Port 1 – was gerade gedrückt ist, zählt
+static void read_joy(void)
+{
+    joy_poll(0);
+    joy_poll(1);
+    if (!joyx[0])
+        joyx[0] = joyx[1];
+    if (!joyy[0])
+        joyy[0] = joyy[1];
+    joyb[0] |= joyb[1];
+}
+
 #ifdef AUTOPLAY
 // Testlauf ohne Joystick: läuft nach rechts und springt regelmäßig
 static void joy_script(void)
@@ -563,7 +580,7 @@ static void player_move(void)
 #ifdef AUTOPLAY
     joy_script();
 #else
-    joy_poll(0);
+    read_joy();
 #endif
     bool up = joyy[0] < 0, down = joyy[0] > 0, fire = joyb[0];
     bool up_edge = up && !up_held, down_edge = down && !down_held, fire_edge = fire && !fire_held;
@@ -1283,7 +1300,7 @@ static void camera_update(void)
 static void frame_sync(void)
 {
     char col = cam >> 3;
-    wait_bottom();
+    wait_frame();
     commit_frame();
     if (col != shown_col)
     {
@@ -1306,7 +1323,7 @@ static bool fire_pressed(void)
     static char n;
     return ++n > 100;
 #endif
-    joy_poll(0);
+    read_joy();
     bool f = joyb[0] && !fire_held;
     fire_held = joyb[0];
     return f;
@@ -1380,8 +1397,7 @@ static void win_screen(void)
     unsigned t = 0;
     for (;;)
     {
-        wait_bottom();
-        wait_line(20);
+        wait_frame();
         sidfx_loop();
         t++;
         if (t > 50 && fire_pressed())
