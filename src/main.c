@@ -1027,7 +1027,7 @@ static void raven_arrive(char z)
     rv_x = cam + 320;
     rv_y = 20;
     rv_tx = sign_x[z - 1] - 6;
-    rv_ty = 144 - 18;
+    rv_ty = 144 - 15;
     rv_t = 0;
 }
 
@@ -1118,28 +1118,11 @@ static void zone_check(void)
 }
 
 // ---------------------------------------------------------------- Darstellung
-// Zu zeichnende Figuren sammeln, dann auf die acht Hardware-Sprites verteilen.
-// Jede Figur besteht aus Farbebene (ptr) und Konturebene (ptr + 1). Dino Girl bekommt die Kontur
-// immer, alle anderen nur, solange Sprites frei sind.
-#define MAX_ITEMS 10
-char it_ptr[MAX_ITEMS], it_col[MAX_ITEMS], it_ov[MAX_ITEMS];
-int  it_x[MAX_ITEMS], it_y[MAX_ITEMS];
-char it_n;
-
-static void item(char ptr, char color, int x, int y, char ov)
+// Ein Hardware-Sprite je Figur, in der Reihenfolge des Aufrufs (vorne zuerst)
+static void item(char ptr, char color, int x, int y)
 {
-    if (it_n >= MAX_ITEMS || y < 30 || y > 250 || x < -23 || x > 343)
+    if (spr_n >= 8 || y < 30 || y > 250 || x < -23 || x > 343)
         return;
-    it_ptr[it_n] = ptr;
-    it_col[it_n] = color;
-    it_x[it_n] = x;
-    it_y[it_n] = y;
-    it_ov[it_n] = ov;
-    it_n++;
-}
-
-static void slot(char ptr, char color, int x, char y, bool multi)
-{
     char n = spr_n++;
     x &= 511;   // links aus dem Bild: 504-511 liegen beim PAL-VIC links vor Spalte 0
     sh_ptr[n] = ptr;
@@ -1150,29 +1133,6 @@ static void slot(char ptr, char color, int x, char y, bool multi)
     sh_enable |= bit;
     if (x & 256)
         sh_msb |= bit;
-    if (multi)
-        sh_multi |= bit;
-}
-
-static void items_to_sprites(void)
-{
-    char base = it_n > 8 ? 8 : it_n;
-    char forced = 0;
-    for (char i = 0; i < base; i++)
-        if (it_ov[i] == 2)
-            forced++;
-    signed char extra = 8 - base - forced;
-    for (char i = 0; i < base && spr_n < 8; i++)
-    {
-        bool ov = it_ov[i] == 2 || (it_ov[i] == 1 && extra > 0);
-        if (ov && spr_n < 7)
-        {
-            if (it_ov[i] == 1)
-                extra--;
-            slot(it_ptr[i] + 1, C_BLACK, it_x[i], it_y[i], false);
-        }
-        slot(it_ptr[i], it_col[i], it_x[i], it_y[i], true);
-    }
 }
 
 static void build_sprites(void)
@@ -1180,8 +1140,7 @@ static void build_sprites(void)
     spr_n = 0;
     sh_enable = 0;
     sh_msb = 0;
-    sh_multi = 0;
-    it_n = 0;
+    sh_multi = 0xff;
 
     int sx = 31 - (int)cam;
 
@@ -1200,7 +1159,7 @@ static void build_sprites(void)
         else
             f = 0;
         if (!(p_inv & 4))
-            item(SPR_DINO + ((f * 2 + p_face) << 1), C_GREEN, sx + pxp - 6, 50 + pyp - 3, 2);
+            item(SPR_DINO + f * 2 + p_face, C_LGREEN, sx + pxp - 6, 50 + pyp - 3);
     }
 
     // Gegner
@@ -1219,7 +1178,7 @@ static void build_sprites(void)
         if (eflash[i] & 2)
             col = C_WHITE;
         int ey = GROUND_Y - en_h[t] + ehop[i];
-        item(en_spr[t] + ((f * 2 + d) << 1), col, x - ((24 - en_w[t]) >> 1), 50 + ey + en_h[t] - 21, 1);
+        item(en_spr[t] + f * 2 + d, col, x - ((24 - en_w[t]) >> 1), 50 + ey + en_h[t] - 20);
     }
 
     // Rabe
@@ -1231,13 +1190,13 @@ static void build_sprites(void)
         else
         {
             char f = rv_state == RV_SIT ? 2 : ((rv_t & 8) ? 0 : 1);
-            item(SPR_RAVEN + (f << 1), C_RED, x, 50 + rv_y, 1);
+            item(SPR_RAVEN + f, C_DGREY, x, 50 + rv_y);
         }
     }
 
     // Stofftier
     if (b_active)
-        item(SPR_PLUSH, C_LGREY, sx + (bx >> 4) - 2, 50 + (by >> 4) - 7, 1);
+        item(SPR_PLUSH, C_LGREY, sx + (bx >> 4) - 2, 50 + (by >> 4) - 7);
 
     // Herzchen
     for (char i = en_first; i < en_last; i++)
@@ -1246,11 +1205,10 @@ static void build_sprites(void)
         {
             int x = sx + exp_[i];
             int ey = GROUND_Y - en_h[en_type[i]] + ehop[i];
-            item(SPR_HEART, C_LRED, x - 2, 50 + ey - 14 - ((90 - eheart[i]) >> 3), 0);
+            item(SPR_HEART, C_LRED, x - 2, 50 + ey - 14 - ((90 - eheart[i]) >> 3));
         }
     }
 
-    items_to_sprites();
 }
 
 static void commit_frame(void)
@@ -1451,7 +1409,7 @@ static void title_screen(void)
     music_start(0);
     rv_state = RV_SIT;
     rv_x = 92;
-    rv_y = GROUND_Y - 18 - 1;
+    rv_y = GROUND_Y - 15;
     for (;;)
     {
         build_sprites();
@@ -1617,7 +1575,7 @@ int main(void)
     vic.color_back = C_BLUE;
     vic.color_back1 = C_BLACK;
     vic.color_back2 = C_BROWN;
-    vic.spr_mcolor0 = C_DGREY;
+    vic.spr_mcolor0 = C_BLACK;
     vic.spr_mcolor1 = C_WHITE;
     vic.spr_multi = 0xff;
     vic.spr_expand_x = 0;

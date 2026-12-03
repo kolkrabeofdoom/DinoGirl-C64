@@ -247,63 +247,49 @@ def main():
             font[code * 8 + r] = int(row.replace(".", "0").replace("#", "1"), 2)
 
     # ------------------------------------------------------------ Sprites
-    # Jede Figur: Farbebene (Multicolor) und Konturebene (Hires) als Paar.
-    # Lage im Speicher: Bild f, Richtung d -> Start + (f * Richtungen + d) * 2, Kontur = +1
+    # Ein Multicolor-Sprite je Figur. Lage: Bild f, Richtung d -> Start + f * Richtungen + d
     import figures as FG
-    SP = {".": 0, "g": 1, "c": 2, "w": 3}
+    SP = {".": 0, "k": 1, "c": 2, "w": 3}
 
-    def mc_bytes_spr(rows):
-        rows = list(rows) + [FG.E] * (21 - len(rows))
+    def spr_bytes(rows):
         out = []
-        for r in rows[:21]:
-            assert len(r) == 12, r
+        for r in FG.check(list(rows)):
             v = 0
             for chh in r:
                 v = (v << 2) | SP[chh]
             out += [(v >> 16) & 255, (v >> 8) & 255, v & 255]
         return out + [0]
 
-    def hi_bytes(rows):
-        out = []
-        for r in rows:
-            v = int(r.replace(".", "0").replace("k", "1"), 2)
-            out += [(v >> 16) & 255, (v >> 8) & 255, v & 255]
-        return out + [0]
+    def mirror(rows):
+        return [r[::-1] for r in rows]
 
-    def mirror_pair(rows, det):
-        rows = [r[::-1] for r in list(rows) + [FG.E] * (21 - len(rows))]
-        return rows, {y: s[::-1] for y, s in det.items()}
-
-    groups = []   # (name, [ (rows, det) je Bild, Richtung ...], frames, dirs)
+    groups = []
 
     def group(name, frames, dirs=2):
         items = []
-        for rows, det in frames:
-            items.append((rows, det))
+        for rows in frames:
+            items.append(rows)
             if dirs == 2:
-                items.append(mirror_pair(rows, det))
+                items.append(mirror(rows))
         groups.append((name, items, len(frames), dirs))
 
-    group("DINO", [FG.dino(l) for l in ["stand", "run1", "run2", "jump", "pound"]])
+    group("DINO", [FG.dino(f) for f in ["stand", "run1", "run2", "jump", "pound"]])
     for t in ["bear", "fox", "giraffe", "hippo"]:
-        group(t.upper(), [FG.enemy(t, l) for l in ["a", "b", "sit"]])
-    group("HEART", [(FG.HEART, {})], 1)
-    group("PLUSH", [(FG.PLUSH, FG.PLUSH_D)], 1)
-    raven = [(FG.RAVEN_FLY1, {}), (FG.RAVEN_FLY2, {}), (FG.RAVEN_SIT, FG.RAVEN_SIT_D)]
-    group("RAVEN", [mirror_pair(r, d) for r, d in raven], 1)
+        group(t.upper(), [FG.enemy(t, f) for f in ["a", "b", "sit"]])
+    group("HEART", [FG.HEART], 1)
+    group("PLUSH", [FG.PLUSH], 1)
+    group("RAVEN", [mirror(FG.fill_inside(r)) for r in (FG.RAVEN_FLY1, FG.RAVEN_FLY2, FG.RAVEN_SIT)], 1)
 
-    # Speicherbereiche der VIC-Bank 3: $C000 (Zeiger 0-31), $D000 (64-127, unter I/O), $F000 (192-223)
-    regions = [[0, 32, 0xC000, []], [64, 64, 0xD000, []], [192, 32, 0xF000, []]]
+    # VIC-Bank 3: $C000 (Zeiger 0-31), $D000 (64-127, unter I/O)
+    regions = [[0, 32, 0xC000, []], [64, 64, 0xD000, []]]
     sprite_defs = []
     for name, items, nf, nd in groups:
-        need = len(items) * 2
-        reg = next(r for r in regions if len(r[3]) + need <= r[1])
+        reg = next(r for r in regions if len(r[3]) + len(items) <= r[1])
         start = reg[0] + len(reg[3])
-        for rows, det in items:
-            reg[3].append(mc_bytes_spr(rows))
-            reg[3].append(hi_bytes(FG.outline(rows, det)))
+        for rows in items:
+            reg[3].append(spr_bytes(rows))
         sprite_defs.append((name, start, nf, nd))
-    sprite_blobs = [(r[2], [b for spr in r[3] for b in spr]) for r in regions if r[3]]
+    sprite_blobs = [(r[2], [b for spr in r[3] for b in spr]) for r in regions]
 
     # ------------------------------------------------------------ Texte
     def scr(s):
@@ -413,7 +399,7 @@ def main():
         o.append(f"#define SPRBLOB_{reg_addr:04X}_LEN {len(blob)}")
     o.append(f"#define NUM_COIN_ANIM {len(coin_anim)}")
     for name, start, nf, nd in sprite_defs:
-        o.append(f"#define SPR_{name} {start}   // {nf} Bilder, {nd} Richtung(en), je Farbe+Kontur")
+        o.append(f"#define SPR_{name} {start}   // {nf} Bilder, {nd} Richtung(en)")
     o.append("")
     o.append("// Große Grafikdaten liegen unter dem BASIC-ROM ($A000-$BFFF) und werden nur gelesen,")
     o.append("// nachdem das ROM ausgeblendet ist.")
