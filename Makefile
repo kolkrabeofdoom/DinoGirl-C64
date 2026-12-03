@@ -14,10 +14,15 @@ all: build/dinogirl.d64
 build:
 	mkdir -p build
 
-assets/levels.json: $(DINO)/js/levels.js tools/dump-levels.mjs
+# Level und Musik kommen aus dem Browserspiel. Liegt es nicht daneben (z. B. in der CI),
+# werden die eingecheckten Fassungen in assets/ benutzt.
+assets/levels.json: $(wildcard $(DINO)/js/levels.js)
 	node tools/dump-levels.mjs $< > $@
 
-src/data.h: assets/levels.json tools/gen_data.py tools/art.py assets/chargen_openroms.rom
+assets/music.json: $(wildcard $(DINO)/js/music.js)
+	node tools/dump-music.mjs $< > $@
+
+src/data.h: assets/levels.json assets/music.json tools/gen_data.py tools/art.py tools/figures.py assets/chargen_openroms.rom
 	python3 tools/gen_data.py assets/levels.json assets/chargen_openroms.rom
 
 data: src/data.h

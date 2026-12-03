@@ -1,0 +1,58 @@
+name: CI
+
+# Baut bei jedem Push auf main und bei Pull Requests PRG und D64.
+# Die Dateien liegen danach unter „Actions“ beim jeweiligen Lauf zum Herunterladen.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Fester Stand des Compilers, damit jeder Lauf dasselbe Ergebnis liefert
+  OSCAR64_REF: 8df82b0cff6755a00fd0cbb5eefcd7a2f1c65e7b
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Oscar64 aus dem Zwischenspeicher
+        id: oscar
+        uses: actions/cache@v4
+        with:
+          path: oscar64
+          key: oscar64-${{ runner.os }}-${{ env.OSCAR64_REF }}
+
+      - name: Oscar64 bauen
+        if: steps.oscar.outputs.cache-hit != 'true'
+        run: |
+          git init -q oscar64
+          git -C oscar64 fetch -q --depth 1 https://github.com/drmortalwombat/oscar64 "$OSCAR64_REF"
+          git -C oscar64 checkout -q FETCH_HEAD
+          make -C oscar64/make -j4 compiler
+
+      - name: Daten prüfen (src/data.h passt zu tools/ und assets/)
+        run: |
+          python3 tools/gen_data.py assets/levels.json assets/chargen_openroms.rom
+          git diff --exit-code src/data.h || { echo "::error::src/data.h ist veraltet – bitte lokal neu erzeugen und einchecken"; exit 1; }
+
+      - name: Programm bauen
+        run: make OSCAR64="$PWD/oscar64/bin/oscar64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dinogirl-c64
+          path: |
+            build/dinogirl.d64
+            build/dinogirl.prg
+          if-no-files-found: error
